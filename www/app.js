@@ -245,7 +245,7 @@
   }
   function render(keepScroll) {
     document.body.dataset.lang = state.lang;
-    $('#screen').innerHTML = SCREENS[tab]();
+    $('#screen').innerHTML = SCREENS[tab]() + '<div class="zz"><img src="zerozoom.png" alt="ZeroZoom" width="400" height="88"></div>';
     if (!keepScroll) $('#screen').scrollTop = 0;
     $('#tabs').innerHTML = Object.entries(TABS).map(([id, name]) =>
       `<button data-act="tab" data-v="${id}" ${tab === id ? 'aria-current="page"' : ''}>${I[id]}<span>${name}</span></button>`).join('');

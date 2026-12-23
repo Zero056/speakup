@@ -6,8 +6,18 @@
   <meta name="theme-color" content="#2440D6">
   <title>SpeakUp</title>
   <link rel="stylesheet" href="style.css">
+<style>
+/* ZeroZoom brand: a short splash when the app opens, and a mark at the end of each screen */
+.zz{display:flex;justify-content:center;padding:28px 0 8px}
+.zz img{box-sizing:content-box;display:block;width:92px;height:auto;padding:8px 14px;border-radius:99px;background:#101F3C}
+#zz-splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#101F3C;pointer-events:none;animation:zz-out .35s ease-in .9s forwards}
+#zz-splash img{width:min(56vw,260px);height:auto}
+@keyframes zz-out{to{opacity:0;visibility:hidden}}
+@media print{.zz,#zz-splash{display:none!important}}
+</style>
 </head>
 <body data-lang="en">
+<div id="zz-splash" aria-hidden="true"><img src="zerozoom.png" alt=""></div>
   <main id="screen"></main>
   <nav id="tabs" aria-label="الأقسام"></nav>
   <section id="overlay" hidden></section>
