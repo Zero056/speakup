@@ -30,6 +30,10 @@ The phone's speech recognizer writes down what it heard, and the app compares th
 
 The app has no server or account, and progress is stored on the phone. Recognition is done by the phone's speech service (usually Google's), which may send audio to its provider and usually needs an internet connection.
 
+## Install
+
+Copy [apk/SpeakUp-1.1.apk](apk/SpeakUp-1.1.apk) to an Android phone (8.0 or newer) and open it.
+
 ## Build
 
 Needs Node, JDK 21 and the Android SDK (platform 37).
