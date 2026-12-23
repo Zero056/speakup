@@ -1,8 +1,8 @@
 {
   "name": "speakup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "SpeakUp: English and Spanish speaking practice for Arabic speakers",
+  "description": "SpeakUp: English, Spanish, Dutch and Turkish speaking practice for Arabic speakers",
   "scripts": {
     "test": "node --test test/*.test.js",
     "sync": "cap sync android"

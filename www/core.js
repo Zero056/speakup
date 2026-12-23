@@ -1,5 +1,9 @@
 /* Pure logic: comparing speech with a target sentence, conversations, dates. No DOM here. */
 (function (root) {
+  /** Languages in the order of the columns in content.js, after the Arabic one. */
+  const LANGS = ['en', 'es', 'nl', 'tr'];
+  const column = (lang) => LANGS.indexOf(lang) + 1;
+
   const CONTRACTIONS = {
     "i'm": 'i am', "you're": 'you are', "he's": 'he is', "she's": 'she is', "it's": 'it is',
     "we're": 'we are', "they're": 'they are', "that's": 'that is', "what's": 'what is',
@@ -13,7 +17,12 @@
   const NUMBERS = {
     en: ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'],
     es: ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez'],
+    nl: ['nul', 'een', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen', 'tien'],
+    // Without Turkish letters, because digits are replaced after those are simplified.
+    tr: ['sifir', 'bir', 'iki', 'uc', 'dort', 'bes', 'alti', 'yedi', 'sekiz', 'dokuz', 'on'],
   };
+  // Spoken Dutch short forms that recognizers write either way.
+  const DUTCH = { "'t": 'het', "'n": 'een', "'k": 'ik', "m'n": 'mijn', "z'n": 'zijn', "d'r": 'haar', "zo'n": 'zo een' };
   // Different spellings of the same sound or word, so a correct speaker is not marked wrong.
   const SAME = { 'wi fi': 'wifi', 'wi-fi': 'wifi', 'colour': 'color', 'favourite': 'favorite', 'centre': 'center', 'okay': 'ok' };
 
@@ -26,8 +35,10 @@
         return w.endsWith("n't") ? w.slice(0, -3) + ' not' : w;
       });
     }
-    s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    s = s.replace(/\b(\d{1,2}):00\b/g, '$1').replace(/\b\d+\b/g, (d) => NUMBERS[lang][+d] || d);
+    if (lang === 'nl') s = s.replace(/[a-z']+/g, (w) => DUTCH[w] || w);
+    // The Turkish dotless i is a letter of its own, not an accent, so it needs its own rule.
+    s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0131/g, 'i');
+    s = s.replace(/\b(\d{1,2})[:.]00\b/g, '$1').replace(/\b\d+\b/g, (d) => NUMBERS[lang][+d] || d);
     return s.replace(/'/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
   }
 
@@ -104,14 +115,14 @@
   const REPLY_PASS = 55;
 
   /** Which suggested reply did the learner say? */
-  function matchReply(replies, alternatives, lang) {
-    const col = lang === 'en' ? 1 : 2;
+  function matchReply(replies, alternatives, lang, pass = REPLY_PASS) {
+    const col = column(lang);
     let best = null;
     replies.forEach((r, index) => {
       const s = bestScore(r.t[col], alternatives, lang);
       if (!best || s.score > best.score) best = { index, ...s };
     });
-    return { ...best, accepted: best.score >= REPLY_PASS };
+    return { ...best, accepted: best.score >= pass };
   }
 
   function nextStep(talk, stepIndex, reply) {
@@ -134,8 +145,71 @@
     return n;
   }
 
+  // ---- Course and exam ----
+
+  const EXAM_PASS = 75;
+  /** How much each part of the exam counts. */
+  const EXAM_PARTS = { recall: 0.4, listen: 0.2, reply: 0.2, free: 0.2 };
+
+  /** Turkish says in one word what the others need several for, so its word goals are lower. */
+  const wordGoal = (words, lang) => (lang === 'tr' ? Math.round(words * 0.75) : words);
+
+  /** Day and week of a course that began on `start` ('2026-12-22'). It stays in the last week afterwards. */
+  function courseTime(start, today, weeks) {
+    const [y, m, d] = start.split('-').map(Number);
+    const noon = addDays(today, 0);
+    const day = Math.max(1, Math.round((noon - new Date(y, m - 1, d, 12)) / 864e5) + 1);
+    return { day, week: Math.min(weeks, Math.ceil(day / 7)) };
+  }
+
+  function pick(list, n, random) {
+    const rest = [...list];
+    return Array.from({ length: Math.min(n, rest.length) }, () => rest.splice(Math.floor(random() * rest.length), 1)[0]);
+  }
+
+  /**
+   * A new exam: sentences from memory, sentences by ear, conversation replies and one free answer.
+   * It covers every week, with half of each part taken from the hardest one.
+   */
+  function buildExam({ TOPICS, TALKS, PROMPTS, COURSE }, random = Math.random) {
+    const recall = [], listen = [], reply = [];
+    COURSE.forEach((week, w) => {
+      const hardest = w === COURSE.length - 1;
+      const lines = TOPICS.filter((t) => week.topics.includes(t.id)).flatMap((topic) => topic.lines.map((_, i) => ({ topic, i })));
+      const chosen = pick(lines, hardest ? 6 : 3, random);
+      const spoken = hardest ? 4 : 2;
+      recall.push(...chosen.slice(0, spoken).map((q) => ({ part: 'recall', ...q })));
+      listen.push(...chosen.slice(spoken).map((q) => ({ part: 'listen', ...q })));
+      const steps = TALKS.filter((t) => week.talks.includes(t.id)).flatMap((talk) => talk.steps.filter((s) => s.replies).map((step) => ({ talk, step })));
+      reply.push(...pick(steps, hardest ? 2 : 1, random).map((q) => ({ part: 'reply', ...q })));
+    });
+    const last = COURSE.at(-1);
+    const [prompt] = pick(PROMPTS.filter((p) => last.prompts.includes(p.id)), 1, random);
+    return [...recall, ...listen, ...reply, { part: 'free', prompt, words: last.words }];
+  }
+
+  /** A free answer is graded on length and on variety, so repeating one phrase does not pass. */
+  function freeScore(stats, words, lang) {
+    const goal = wordGoal(words, lang);
+    return Math.round(100 * Math.min(1, stats.words / goal, stats.unique / (goal * 0.55)));
+  }
+
+  /** `answers` are { part, score }. */
+  function gradeExam(answers) {
+    const parts = {};
+    let total = 0;
+    for (const part in EXAM_PARTS) {
+      const list = answers.filter((a) => a.part === part);
+      const avg = list.length ? list.reduce((sum, a) => sum + a.score, 0) / list.length : 0;
+      parts[part] = Math.round(avg);
+      total += avg * EXAM_PARTS[part];
+    }
+    total = Math.round(total);
+    return { total, parts, passed: total >= EXAM_PASS };
+  }
+
   function speechStats(text, seconds) {
-    const list = text.toLowerCase().match(/[\p{L}\p{N}']+/gu) || [];
+    const list = text.toLowerCase().match(/[\p{L}\p{M}\p{N}'’]+/gu) || [];
     return {
       words: list.length,
       unique: new Set(list).size,
@@ -143,7 +217,10 @@
     };
   }
 
-  const api = { words, similarity, score, bestScore, matchReply, nextStep, dayKey, addDays, streak, speechStats, REPLY_PASS };
+  const api = {
+    LANGS, column, EXAM_PASS, wordGoal, courseTime, buildExam, freeScore, gradeExam,
+    words, similarity, score, bestScore, matchReply, nextStep, dayKey, addDays, streak, speechStats, REPLY_PASS,
+  };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);
